@@ -1,0 +1,23 @@
+metadata:
+  name: nvme-read-write-validation
+  format: "Lava-Test Test Definition 1.0"
+  description: "Verify that a file can be written to and read back from an NVMe file system repeatedly without I/O errors or new NVMe kernel errors."
+  os:
+    - linux
+  scope:
+    - functional
+  level: functional
+  area: Kernel/Baseport/Storage
+
+params:
+  ITERATIONS: 10 # write and read back the file this many times, every iteration must pass
+  SIZE_MB: 1024 # size of the file in each iteration (MiB)
+  IO_TIMEOUT: 300 # time allowed for each write and each read (s)
+  WORK_DIR: "" # directory on an NVMe file system for the scratch file, empty uses the current directory
+
+run:
+  steps:
+    - REPO_PATH=$PWD
+    - cd Runner/suites/Kernel/Baseport/Storage/nvme_read_write_validation
+    - ./run.sh --iterations "$ITERATIONS" --size-mb "$SIZE_MB" --io-timeout "$IO_TIMEOUT" ${WORK_DIR:+--work-dir "$WORK_DIR"} || true
+    - $REPO_PATH/Runner/utils/send-to-lava.sh nvme_read_write_validation.res

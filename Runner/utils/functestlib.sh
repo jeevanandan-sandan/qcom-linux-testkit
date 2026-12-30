@@ -12753,6 +12753,20 @@ storage_path_is_ufs() (
     [ -n "$storage_dev" ] && storage_is_ufs "/sys/dev/block/$storage_dev"
 )
 
+# storage_dd_write_flag <directory>
+# Print the dd flag that makes a write reach the device: oflag=direct when dd
+# and the file system under <directory> accept direct I/O, otherwise
+# conv=fsync, which flushes the data at the end of the write.
+storage_dd_write_flag() {
+    sdwf_probe="$1/.dd-flag-probe.$$"
+    if dd if=/dev/zero of="$sdwf_probe" bs=4096 count=1 oflag=direct >/dev/null 2>&1; then
+        printf 'oflag=direct\n'
+    else
+        printf 'conv=fsync\n'
+    fi
+    rm -f "$sdwf_probe"
+}
+
 # file_sha256 <path> [offset] [length]
 # Print the SHA-256 digest of <path>, or of [length] bytes from byte [offset],
 # through sha256sum, or python3 hashlib on an image without sha256sum. A
@@ -13010,6 +13024,49 @@ storage_nvme_partitions() (
         printf '%s\n' "${snp_part##*/}"
     done
 )
+
+# storage_nvme_controller_of <namespace>
+# Print the name of the NVMe controller that owns the namespace block device
+# <namespace> (for example nvme0 for nvme0n1). Returns 1 when none does.
+storage_nvme_controller_of() (
+    snco_controllers=$(storage_nvme_list_controllers)
+    for snco_ctrl in $snco_controllers; do
+        snco_namespaces=$(storage_nvme_namespaces "$snco_ctrl")
+        for snco_ns in $snco_namespaces; do
+            if [ "$snco_ns" = "$1" ]; then
+                printf '%s\n' "$snco_ctrl"
+                return 0
+            fi
+        done
+    done
+    return 1
+)
+
+# storage_nvme_dmesg_before <output-dir>
+# Capture the NVMe kernel log errors present before a test generates load.
+storage_nvme_dmesg_before() {
+    scan_dmesg_errors "$1/dmesg-before" 'nvme[a-z0-9_-]*' 'deferred probe|EPROBE_DEFER' || true
+}
+
+# storage_nvme_dmesg_after <output-dir>
+# Capture the NVMe kernel log errors again and keep those that were not there
+# before the test in <output-dir>/dmesg_new_errors.log, so messages from earlier
+# boot activity do not fail the test.
+# Returns: 0 when there are no new errors, 1 when there are, 2 when the kernel
+# log is unavailable.
+storage_nvme_dmesg_after() {
+    scan_dmesg_errors "$1/dmesg-after" 'nvme[a-z0-9_-]*' 'deferred probe|EPROBE_DEFER' || true
+    [ "$DMESG_ACCESS_STATUS" = available ] || return 2
+    # BusyBox grep prints nothing for -v with an empty -f file, so everything
+    # is new when there was no error before.
+    if [ -s "$1/dmesg-before/dmesg_errors.log" ]; then
+        grep -v -x -F -f "$1/dmesg-before/dmesg_errors.log" \
+            "$1/dmesg-after/dmesg_errors.log" >"$1/dmesg_new_errors.log" || true
+    else
+        cp "$1/dmesg-after/dmesg_errors.log" "$1/dmesg_new_errors.log"
+    fi
+    [ ! -s "$1/dmesg_new_errors.log" ]
+}
 
 # storage_nvme_role <controller> <boot-disks>
 # Print boot when a namespace of the NVMe controller <controller> is one of
